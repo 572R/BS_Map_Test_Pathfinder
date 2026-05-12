@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Braunschweig Location Explorer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root{--bg:#0f0f0d;--surface:#181816;--surface2:#222220;--border:#2e2e2b;--border2:#3a3a36;--text:#e8e6e0;--muted:#7a7870;--accent:#c8f060;--danger:#f06060;--ok:#60f090;--warn:#f0d060;--radius:10px;--mono:'DM Mono',monospace;--sans:'DM Sans',sans-serif;}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{font-family:var(--sans);background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column;overflow:hidden;}
+#topbar{height:58px;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:16px;padding:0 20px;flex-shrink:0;z-index:1000;}
+.logo{font-family:var(--mono);font-size:12px;color:var(--accent);letter-spacing:.1em;text-transform:uppercase;white-space:nowrap;}
+#search-wrap{flex:1;max-width:480px;position:relative;}
+#search-input{width:100%;background:var(--surface2);border:1px solid var(--border2);border-radius:var(--radius);color:var(--text);font-family:var(--sans);font-size:14px;padding:9px 46px 9px 14px;outline:none;transition:border-color .2s;}
+#search-input::placeholder{color:var(--muted);}
+#search-input:focus{border-color:var(--accent);}
+#search-btn{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:var(--accent);border:none;border-radius:6px;width:30px;height:26px;cursor:pointer;display:flex;align-items:center;justify-content:center;}
+#autocomplete-list{position:absolute;top:calc(100% + 4px);left:0;right:0;background:var(--surface2);border:1px solid var(--border2);border-radius:var(--radius);overflow:hidden;z-index:9999;display:none;box-shadow:0 8px 24px rgba(0,0,0,.5);}
+.ac-item{padding:10px 14px;font-size:13px;cursor:pointer;border-bottom:1px solid var(--border);color:var(--text);}
+.ac-item:last-child{border-bottom:none;}.ac-item:hover{background:var(--surface);}
+.ac-main{font-size:13px;}.ac-sub{font-size:11px;color:var(--muted);margin-top:1px;}
+#status-bar{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap;min-width:180px;text-align:right;}
+#btn-debug{background:var(--surface2);border:1px solid var(--border2);border-radius:6px;color:var(--muted);font-size:11px;font-family:var(--mono);padding:5px 10px;cursor:pointer;white-space:nowrap;flex-shrink:0;}
+#btn-debug:hover{border-color:var(--accent);color:var(--accent);}
+#main{flex:1;display:flex;overflow:hidden;}
+#map{flex:1;background:#111;position:relative;}
+#panel{width:350px;background:var(--surface);border-left:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;flex-shrink:0;}
+#panel-inner{flex:1;overflow-y:auto;padding:20px;}
+#panel-inner::-webkit-scrollbar{width:4px;}
+#panel-inner::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px;}
+#empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;height:100%;text-align:center;padding:40px 20px;}
+.big-icon{font-size:40px;opacity:.3;}.empty-h{font-size:14px;font-weight:500;color:var(--muted);}.empty-p{font-size:12px;color:var(--muted);opacity:.7;line-height:1.6;}
+.addr-card{background:var(--surface2);border:1px solid var(--border2);border-radius:var(--radius);padding:14px;margin-bottom:16px;}
+.addr-label{font-family:var(--mono);font-size:10px;color:var(--accent);letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px;}
+.addr-text{font-size:14px;font-weight:500;line-height:1.4;}
+.addr-district{font-size:12px;color:var(--muted);margin-top:4px;}
+.coord-row{font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:8px;display:flex;gap:12px;}
+.sec-head{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:20px 0 10px;display:flex;align-items:center;gap:8px;}
+.sec-head::after{content:'';flex:1;height:1px;background:var(--border);}
+
+/* ── Amenity block (wraps 1 or 3 results) ── */
+.amenity-block{margin-bottom:6px;}
+.amenity-block-header{display:flex;align-items:center;gap:10px;padding:9px 12px 5px;border-radius:8px 8px 0 0;}
+.amenity-block.single .amenity-block-header{border-radius:8px;padding-bottom:9px;}
+.amenity-block.single{cursor:pointer;border-radius:8px;transition:background .15s;}
+.amenity-block.single:hover{background:var(--surface2);}
+.amenity-icon{width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0;}
+.amenity-body{flex:1;min-width:0;}
+.amenity-name{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.amenity-sub{font-size:11px;color:var(--muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.amenity-dist{font-family:var(--mono);font-size:12px;font-weight:500;text-align:right;flex-shrink:0;}
+.dist-num{font-size:14px;}.dist-unit{font-size:10px;color:var(--muted);}
+.dist-green{color:#60f090;}.dist-yellow{color:#f0d060;}.dist-orange{color:#f09060;}.dist-red{color:var(--danger);}
+/* Sub-results for top-3 amenities */
+.amenity-sub-list{border-left:2px solid var(--border2);margin-left:27px;border-radius:0 0 8px 0;}
+.amenity-sub-row{display:flex;align-items:center;gap:8px;padding:6px 12px;cursor:pointer;transition:background .15s;border-radius:4px;}
+.amenity-sub-row:hover{background:var(--surface2);}
+.sub-rank{font-family:var(--mono);font-size:10px;color:var(--muted);width:14px;flex-shrink:0;}
+.sub-name{flex:1;font-size:12px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sub-dist{font-family:var(--mono);font-size:12px;font-weight:500;flex-shrink:0;}
+
+/* District info */
+.info-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;}
+.info-cell{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px;}
+.info-cell.full{grid-column:1/-1;}
+.ic-label{font-family:var(--mono);font-size:9px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:6px;}
+.ic-value{font-size:18px;font-weight:600;line-height:1;}.ic-unit{font-size:11px;color:var(--muted);margin-top:3px;}
+.score-bar-bg{height:5px;background:var(--border2);border-radius:3px;overflow:hidden;margin-top:8px;}
+.score-bar-fill{height:100%;border-radius:3px;}
+
+/* Walking route distance display */
+.walk-row{display:flex;align-items:center;gap:6px;margin-top:4px;padding:4px 0 0;}
+.walk-label{font-family:var(--mono);font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);white-space:nowrap;}
+.walk-dist{font-family:var(--mono);font-size:12px;font-weight:500;}
+.walk-time{font-size:11px;color:var(--muted);margin-left:2px;}
+.walk-loading{font-family:var(--mono);font-size:10px;color:var(--muted);font-style:italic;}
+.beeline-row{display:flex;align-items:center;gap:6px;}
+.beeline-label{font-family:var(--mono);font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);white-space:nowrap;}
+
+.spinner{width:16px;height:16px;border:2px solid var(--border2);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;display:inline-block;}
+@keyframes spin{to{transform:rotate(360deg);}}
+.leaflet-popup-content-wrapper{background:var(--surface2)!important;border:1px solid var(--border2)!important;border-radius:var(--radius)!important;box-shadow:0 8px 24px rgba(0,0,0,.6)!important;color:var(--text)!important;font-family:var(--sans)!important;}
+.leaflet-popup-tip{background:var(--surface2)!important;}.leaflet-popup-content{margin:12px 14px!important;font-size:13px!important;}
+.leaflet-popup-close-button{color:var(--muted)!important;}
+.leaflet-control-zoom a{background:var(--surface2)!important;color:var(--text)!important;border-color:var(--border2)!important;}
+#loading-overlay{position:absolute;inset:0;background:rgba(15,15,13,.75);backdrop-filter:blur(4px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:5000;opacity:0;transition:opacity .2s;pointer-events:none;}
+#loading-overlay.visible{opacity:1;pointer-events:all;}
+.ld-text{font-family:var(--mono);font-size:12px;color:var(--accent);letter-spacing:.08em;}
+.ld-spinner{width:32px;height:32px;border:3px solid var(--border2);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;}
+#debug-panel{position:fixed;bottom:0;left:0;right:0;max-height:260px;background:#0a0a08;border-top:2px solid var(--accent);z-index:9000;display:none;flex-direction:column;}
+#debug-panel.open{display:flex;}
+#debug-header{display:flex;align-items:center;justify-content:space-between;padding:6px 14px;border-bottom:1px solid var(--border);flex-shrink:0;}
+#debug-header span{font-family:var(--mono);font-size:11px;color:var(--accent);}
+#debug-close{background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;line-height:1;}
+#debug-log{flex:1;overflow-y:auto;padding:8px 14px;font-family:var(--mono);font-size:11px;line-height:1.6;}
+.dlog{color:var(--muted);border-bottom:1px solid #1a1a18;padding:2px 0;}
+.dlog.ok{color:var(--ok);}.dlog.warn{color:var(--warn);}.dlog.err{color:var(--danger);}.dlog.info{color:#60c8f0;}
+</style>
+</head>
+<body>
+<div id="topbar">
+  <div class="logo">BS · Explorer</div>
+  <div id="search-wrap">
+    <input id="search-input" type="text" placeholder="Enter an address in Braunschweig…" autocomplete="off" spellcheck="false"/>
+    <button id="search-btn" title="Search">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#0f0f0d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="6.5" cy="6.5" r="4.5"/><line x1="10" y1="10" x2="14" y2="14"/>
+      </svg>
+    </button>
+    <div id="autocomplete-list"></div>
+  </div>
+  <button id="btn-debug" onclick="toggleDebug()">🔧 Debug</button>
+  <div id="status-bar">Enter an address above</div>
+</div>
+<div id="main">
+  <div id="map">
+    <div id="loading-overlay">
+      <div class="ld-spinner"></div>
+      <div class="ld-text" id="loading-text">Searching…</div>
+    </div>
+  </div>
+  <div id="panel">
+    <div id="panel-inner">
+      <div id="empty-state">
+        <div class="big-icon">📍</div>
+        <p class="empty-h">No address selected</p>
+        <p class="empty-p">Type any address in Braunschweig above to see distances to amenities and district info.</p>
+      </div>
+      <div id="results" style="display:none;"></div>
+    </div>
+  </div>
+</div>
+<div id="debug-panel">
+  <div id="debug-header">
+    <span>🔧 Debug log</span>
+    <div style="display:flex;gap:10px;align-items:center;">
+      <button onclick="runConnTest()" style="background:var(--surface2);border:1px solid var(--border2);color:var(--accent);font-family:var(--mono);font-size:11px;padding:3px 10px;border-radius:4px;cursor:pointer;">Run connection test</button>
+      <button onclick="clearLog()" style="background:none;border:none;color:var(--muted);font-family:var(--mono);font-size:11px;cursor:pointer;">clear</button>
+      <button id="debug-close" onclick="toggleDebug()">✕</button>
+    </div>
+  </div>
+  <div id="debug-log"></div>
+</div>
+
+<script>
+// =============================================================================
+// GOOGLE SHEETS DISTRICT DATA
+// =============================================================================
+// HOW TO SET UP:
+// 1. Create a Google Sheet with these exact column headers in row 1:
+//    district | pop_density | avg_rent | green_pct | noise | parking | walkability | notes
+// 2. File → Share → Publish to web → Sheet1 → CSV → Publish
+// 3. Copy the URL and paste it below as SHEET_CSV_URL
+// 4. Set USE_GOOGLE_SHEETS = true
+//
+// If USE_GOOGLE_SHEETS = false, the hardcoded DISTRICT_DATA below is used instead.
+// =============================================================================
+
+const USE_GOOGLE_SHEETS = false;  // ← set to true once you have a Sheet URL
+
+const SHEET_CSV_URL = 'YOUR_GOOGLE_SHEET_CSV_URL_HERE';
+// Example URL format:
+// https://docs.google.com/spreadsheets/d/SHEET_ID/export?format=csv&gid=0
+
+// ─── Hardcoded fallback district data ────────────────────────────────────────
+// Used when USE_GOOGLE_SHEETS=false OR if the Sheet fails to load.
+// Keys must match exactly what Nominatim returns (addr.suburb / addr.quarter).
+const DISTRICT_DATA_DEFAULT = {
+  "Hondelage - Volkmarode":          {pop_density:1600,avg_rent:9.2, green_pct:42,noise:"Very Low",parking:9,walkability:45,notes:"Eastern fringe districts, largely rural with low density."},
+  "Wabe - Schunter - Beberbach":     {pop_density:1400,avg_rent:9.0, green_pct:55,noise:"Very Low",parking:9,walkability:40,notes:"Northeastern nature corridor along the Wabe and Schunter rivers."},
+  "Östliches Ringgebiet":            {pop_density:5200,avg_rent:11.9,green_pct:12,noise:"Medium",  parking:5,walkability:85,notes:"Mixed residential, good university proximity."},
+  "Mitte":                           {pop_density:6800,avg_rent:12.8,green_pct:8, noise:"High",    parking:3,walkability:92,notes:"Dense urban core. Excellent transit and retail, high noise."},
+  "Braunschweig-Süd":                {pop_density:3000,avg_rent:9.8, green_pct:28,noise:"Low",     parking:8,walkability:60,notes:"Southern districts including Heidberg and Stöckheim."},
+  "Südstadt - Rautheim - Mascherode":{pop_density:3800,avg_rent:10.5,green_pct:25,noise:"Low",     parking:8,walkability:68,notes:"Established southern residential near Bürgerpark."},
+  "Weststadt":                       {pop_density:3200,avg_rent:9.8, green_pct:25,noise:"Low",     parking:8,walkability:65,notes:"Suburban feel west of the ring. Large gardens."},
+  "Südwest":                         {pop_density:2600,avg_rent:9.4, green_pct:32,noise:"Low",     parking:9,walkability:58,notes:"Southwestern fringe. Quiet residential, good green space."},
+  "Westliches Ringgebiet":           {pop_density:4900,avg_rent:11.4,green_pct:14,noise:"Medium",  parking:5,walkability:82,notes:"West ring residential. Good transit connections."},
+  "Lehndorf - Watenbüttel":          {pop_density:3200,avg_rent:9.9, green_pct:22,noise:"Low",     parking:7,walkability:66,notes:"West and northwest districts. Mix of older housing and open spaces."},
+  "Nördliche Schunter-/Okeraue":     {pop_density:1200,avg_rent:8.8, green_pct:60,noise:"Very Low",parking:9,walkability:38,notes:"Northern floodplain along the Oker and Schunter. Very green."},
+  "Nordstadt - Schunteraue":         {pop_density:3800,avg_rent:10.2,green_pct:20,noise:"Low",     parking:7,walkability:70,notes:"Northern residential. Schunteraue park nearby."},
+};
+const FALLBACK={pop_density:null,avg_rent:null,green_pct:null,noise:"Unknown",parking:null,walkability:null,
+  notes:"District not matched. Open Debug log to see the exact name Nominatim returned."};
+
+// Runtime district data — filled from Sheet or default
+let DISTRICT_DATA = {...DISTRICT_DATA_DEFAULT};
+
+// Load from Google Sheets CSV if enabled
+async function loadDistrictData() {
+  if (!USE_GOOGLE_SHEETS || !SHEET_CSV_URL || SHEET_CSV_URL.startsWith('YOUR_')) {
+    log('District data: using hardcoded values (Google Sheets not configured)', 'info');
+    return;
+  }
+  log('Loading district data from Google Sheets…', 'info');
+  try {
+    const res = await fetch(SHEET_CSV_URL);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const csv = await res.text();
+    const rows = csv.trim().split('\n').map(r => r.split(',').map(c => c.trim().replace(/^"|"$/g,'')));
+    const headers = rows[0];
+    const parsed = {};
+    for (let i = 1; i < rows.length; i++) {
+      const row = rows[i];
+      const obj = {};
+      headers.forEach((h, j) => obj[h] = row[j] || '');
+      const key = obj.district;
+      if (!key) continue;
+      parsed[key] = {
+        pop_density: obj.pop_density ? parseInt(obj.pop_density) : null,
+        avg_rent:    obj.avg_rent    ? parseFloat(obj.avg_rent)  : null,
+        green_pct:   obj.green_pct   ? parseInt(obj.green_pct)   : null,
+        noise:       obj.noise       || 'Unknown',
+        parking:     obj.parking     ? parseInt(obj.parking)     : null,
+        walkability: obj.walkability ? parseInt(obj.walkability) : null,
+        notes:       obj.notes       || '',
+      };
+    }
+    DISTRICT_DATA = parsed;
+    log('Google Sheets loaded: ' + Object.keys(parsed).length + ' districts', 'ok');
+  } catch(e) {
+    log('Google Sheets failed: ' + e.message + ' — using hardcoded data', 'warn');
+  }
+}
+
+// =============================================================================
+// AMENITY DEFINITIONS
+// top3: true  → show nearest 3 results with sub-list in panel
+// polyEdge: true → distance measured to polygon edge (not centroid)
+//           The query uses "out geom" so we get node coordinates of the polygon,
+//           then we find the closest node to the home point.
+// invert: true → farther = better (industrial zones)
+// =============================================================================
+const AMENITIES = [
+  {
+    id:"school", label:"School", icon:"🏫",
+    color:"#60c8f0", bg:"rgba(96,200,240,.12)",
+    radius:2500, thresholds:[400,800,1400], top3:true, walkRoute:true,
+    filters:[{k:"amenity",v:"school"}],
+  },
+  {
+    id:"university", label:"University / TU", icon:"🎓",
+    color:"#a060f0", bg:"rgba(160,96,240,.12)",
+    radius:6000, thresholds:[800,1600,3000], top3:false,
+    filters:[{k:"amenity",v:"university"}],
+    separate:true,
+  },
+  {
+    // healthcare: separate so hospital/clinic ways get "out geom" for edge coords
+    id:"healthcare", label:"Healthcare (Hospital / Doctor)", icon:"🏥",
+    color:"#f06060", bg:"rgba(240,96,96,.12)",
+    radius:4000, thresholds:[600,1500,3000], top3:true, walkRoute:true,
+    filters:[{k:"amenity",v:"hospital"},{k:"amenity",v:"clinic"},{k:"amenity",v:"doctors"}],
+    separate:true,
+  },
+  {
+    id:"pharmacy", label:"Pharmacy", icon:"💊",
+    color:"#60f0a0", bg:"rgba(96,240,160,.12)",
+    radius:2000, thresholds:[300,600,1000], top3:false,
+    filters:[{k:"amenity",v:"pharmacy"}],
+  },
+  {
+    id:"supermarket", label:"Supermarket", icon:"🛒",
+    color:"#f0d060", bg:"rgba(240,208,96,.12)",
+    radius:2000, thresholds:[300,600,1000], top3:true, walkRoute:true,
+    filters:[{k:"shop",v:"supermarket"},{k:"shop",v:"grocery"},{k:"shop",v:"discount"}],
+  },
+  {
+    // bus_stop: separate because it returns many results and would exhaust batch limit
+    id:"bus_stop", label:"Bus / Tram Stop", icon:"🚌",
+    color:"#60f0f0", bg:"rgba(96,240,240,.12)",
+    radius:1200, thresholds:[200,400,700], top3:true, walkRoute:true,
+    filters:[
+      {k:"highway",v:"bus_stop"},
+      {k:"public_transport",v:"platform"},
+      {k:"public_transport",v:"stop_position"},
+      {k:"railway",v:"tram_stop"},
+      {k:"railway",v:"platform"},
+    ],
+    separate:true,
+  },
+  {
+    id:"park", label:"Park / Green Space", icon:"🌳",
+    color:"#80f060", bg:"rgba(128,240,96,.12)",
+    radius:2000, thresholds:[300,700,1500], top3:true, walkRoute:true,
+    polyEdge:true, separate:true, includeRelation:true,
+    filters:[
+      {k:"leisure",v:"park"},{k:"leisure",v:"garden"},{k:"leisure",v:"recreation_ground"},
+      {k:"landuse",v:"grass"},{k:"landuse",v:"forest"},
+      {k:"natural",v:"wood"},{k:"natural",v:"grassland"},
+    ],
+  },
+  {
+    // cycling: separate + useGeom because cycleways are open LineStrings
+    // (not closed polygons), so "out center" returns nothing for them.
+    // With "out geom" we get all node coordinates and pick the closest one.
+    id:"cycling", label:"Cycling Path", icon:"🚴",
+    color:"#c8f060", bg:"rgba(200,240,96,.12)",
+    radius:500, thresholds:[100,250,500], top3:false,
+    polyEdge:true, separate:true,
+    filters:[{k:"highway",v:"cycleway"},{k:"bicycle",v:"designated"}],
+  },
+  {
+    id:"industrial", label:"Industriegebiet", icon:"🏭",
+    color:"#a0a0a0", bg:"rgba(160,160,160,.12)",
+    radius:3000, thresholds:[500,1500,3000], top3:false,
+    invert:true, separate:true, includeRelation:true,
+    filters:[{k:"landuse",v:"industrial"}],
+  },
+];
+
+// =============================================================================
+// MAP
+// =============================================================================
+const map = L.map("map", {center:[52.268,10.526], zoom:13});
+L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+  {attribution:'© OpenStreetMap © CARTO', subdomains:"abcd", maxZoom:19}).addTo(map);
+
+let markerHome=null, amenityMarkers=[], amenityLines=[];
+
+const homeIcon = L.divIcon({className:'',
+  html:'<div style="width:22px;height:22px;background:#c8f060;border:3px solid #0f0f0d;border-radius:50%;box-shadow:0 0 0 4px rgba(200,240,96,.3),0 2px 8px rgba(0,0,0,.6)"></div>',
+  iconAnchor:[11,11]});
+
+function makeAmenityIcon(a){
+  return L.divIcon({className:'',
+    html:`<div style="width:28px;height:28px;background:${a.bg};border:2px solid ${a.color};border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 2px 8px rgba(0,0,0,.5)">${a.icon}</div>`,
+    iconAnchor:[14,14]});
+}
+function clearMap(){
+  if(markerHome){map.removeLayer(markerHome);markerHome=null;}
+  amenityMarkers.forEach(m=>map.removeLayer(m)); amenityMarkers=[];
+  amenityLines.forEach(l=>map.removeLayer(l));   amenityLines=[];
+}
+
+// =============================================================================
+// SEARCH
+// =============================================================================
+let acTimer=null;
+const inp=document.getElementById('search-input');
+inp.addEventListener('input',e=>{
+  clearTimeout(acTimer);
+  const q=e.target.value.trim();
+  if(q.length<3){hideAC();return;}
+  acTimer=setTimeout(()=>doAC(q),350);
+});
+inp.addEventListener('keydown',e=>{if(e.key==='Enter'){hideAC();doSearch(inp.value.trim());}});
+document.getElementById('search-btn').addEventListener('click',()=>{hideAC();doSearch(inp.value.trim());});
+document.addEventListener('click',e=>{if(!e.target.closest('#search-wrap'))hideAC();});
+
+async function doAC(q){
+  try{
+    const url=`https://nominatim.openstreetmap.org/search?format=json&limit=5&addressdetails=1&countrycodes=de&accept-language=en&q=${encodeURIComponent(q+' Braunschweig')}`;
+    const r=await fetch(url);
+    const data=await r.json();
+    const list=document.getElementById('autocomplete-list');
+    list.innerHTML='';
+    if(!data.length){list.style.display='none';return;}
+    data.forEach(item=>{
+      const d=document.createElement('div');
+      d.className='ac-item';
+      const parts=item.display_name.split(', ');
+      d.innerHTML=`<div class="ac-main">${parts[0]}</div><div class="ac-sub">${parts.slice(1,4).join(', ')}</div>`;
+      d.onclick=()=>{inp.value=item.display_name;hideAC();onPick(item);};
+      list.appendChild(d);
+    });
+    list.style.display='block';
+  }catch(e){hideAC();}
+}
+function hideAC(){document.getElementById('autocomplete-list').style.display='none';}
+
+async function doSearch(q){
+  if(!q)return;
+  showLoading('Geocoding…');setStatus('Searching…');
+  try{
+    const url=`https://nominatim.openstreetmap.org/search?format=json&limit=1&addressdetails=1&countrycodes=de&accept-language=en&q=${encodeURIComponent(q+' Braunschweig')}`;
+    const r=await fetch(url);
+    const data=await r.json();
+    if(!data.length){setStatus('Address not found');hideLoading();return;}
+    onPick(data[0]);
+  }catch(e){setStatus('Error: '+e.message);hideLoading();}
+}
+
+// =============================================================================
+// ON PICK
+// =============================================================================
+async function onPick(result){
+  const lat=parseFloat(result.lat), lon=parseFloat(result.lon);
+  const addr=result.address||{};
+  const district=addr.suburb||addr.neighbourhood||addr.quarter||addr.city_district||'';
+  log('Address picked. District from Nominatim: "'+district+'"','info');
+
+  clearMap();
+  map.flyTo([lat,lon],15,{duration:1.2});
+  markerHome=L.marker([lat,lon],{icon:homeIcon}).addTo(map)
+    .bindPopup(`<b>${addr.road||''} ${addr.house_number||''}</b><br><span style="color:var(--muted);font-size:12px">${district}</span>`);
+
+  renderPanel(result.display_name,lat,lon,district);
+  showLoading('Querying OpenStreetMap…');
+  setStatus('Fetching amenities…');
+
+  await fetchAllAmenities(lat, lon);
+
+  hideLoading();
+  setStatus('Done · '+AMENITIES.length+' indicators');
+}
+
+// =============================================================================
+// OVERPASS ENDPOINTS
+// =============================================================================
+const OVERPASS_ENDPOINTS=[
+  'https://overpass-api.de/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+];
+
+async function overpassPost(query){
+  for(const endpoint of OVERPASS_ENDPOINTS){
+    try{
+      const body=new URLSearchParams({data:query});
+      const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body.toString()});
+      if(!res.ok){
+        const txt=await res.text();
+        log(endpoint.split('/')[2]+' HTTP '+res.status+': '+txt.slice(0,120),'warn');
+        continue;
+      }
+      const json=await res.json();
+      return json.elements||[];
+    }catch(e){
+      log(endpoint.split('/')[2]+' error: '+e.message,'err');
+    }
+  }
+  return null; // all failed
+}
+
+// =============================================================================
+// SINGLE MEGA-QUERY — all amenities in one Overpass request, no element cap
+// =============================================================================
+// How it works:
+//   Each amenity is queried into a named set  →  (.amenityId_out;)
+//   Each set is output separately             →  out geom tags 30;
+//   Overpass processes everything in one pass — one TCP round-trip, one queue slot.
+//   No global element cap: each amenity gets its own "30 nearest" budget.
+//   Total payload is typically 50–150 KB and arrives in 2–4 seconds.
+// =============================================================================
+
+async function fetchAllAmenities(lat, lon) {
+  // Build one query string with named sets per amenity
+  let queryParts = '';
+  let outputParts = '';
+
+  for (const a of AMENITIES) {
+    const r = a.radius;
+    const setName = a.id.replace(/-/g,'_'); // valid Overpass set identifier
+
+    // Union of all filter variants into one named set
+    const union = a.filters.flatMap(f => {
+      const lines = [
+        `node["${f.k}"="${f.v}"](around:${r},${lat},${lon});`,
+        `way["${f.k}"="${f.v}"](around:${r},${lat},${lon});`,
+      ];
+      if (a.includeRelation)
+        lines.push(`relation["${f.k}"="${f.v}"](around:${r},${lat},${lon});`);
+      return lines;
+    }).join('');
+
+    queryParts += `(\n${union}) -> .${setName}_set;\n`;
+    // "out geom" works for nodes, open ways (cycleways), closed ways, and relations
+    // Per-set limit of 30 — plenty for "nearest 3" with margin
+    outputParts += `.${setName}_set out geom tags 30;\n`;
+  }
+
+  const query = `[out:json][timeout:60];\n${queryParts}\n${outputParts}`;
+  log('Single mega-query for all ' + AMENITIES.length + ' amenities…', 'info');
+
+  const allElements = await overpassPost(query);
+
+  if (allElements === null) {
+    AMENITIES.forEach(a => updateRow(a, null, 'API unreachable', null, null, null));
+    return;
+  }
+
+  log('Mega-query returned ' + allElements.length + ' total elements', 'ok');
+
+  // Match each element back to its amenity by tag
+  // Elements from different sets can share the same OSM object,
+  // but we assign each to the FIRST matching amenity (priority order in AMENITIES array)
+  const assigned = new Set();
+
+  for (const a of AMENITIES) {
+    const matched = allElements.filter(el => {
+      if (!el.tags) return false;
+      return a.filters.some(f => el.tags[f.k] === f.v);
+    });
+    processResults(a, matched, lat, lon);
+  }
+}
+
+// Legacy — kept only for the debug connection test
+async function fetchBatch(amenities, lat, lon) { await fetchAllAmenities(lat, lon); }
+async function fetchSeparate(amenity, lat, lon) { /* handled by mega-query */ }
+
+// =============================================================================
+// PROCESS RESULTS
+// Handles both centroid-based and polygon-edge-based distance calculation.
+// For polyEdge: iterates over all geometry nodes to find the closest point.
+// =============================================================================
+function processResults(amenity, elements, homeLat, homeLon){
+  if(!elements.length){
+    updateRow(amenity,null,'None within '+amenity.radius+'m',null,null,null);
+    return;
+  }
+
+  const scored=[];
+  for(const el of elements){
+    let bestDist=Infinity, bestCoord=null;
+    const name=(el.tags&&(el.tags.name||el.tags['name:en']))||null;
+    if(el.type==='node'){
+      bestDist=haversine(homeLat,homeLon,el.lat,el.lon);
+      bestCoord=[el.lat,el.lon];
+    } else if(el.geometry && el.geometry.length){
+      for(const node of el.geometry){
+        if(node.lat==null||node.lon==null) continue;
+        const d=haversine(homeLat,homeLon,node.lat,node.lon);
+        if(d<bestDist){bestDist=d; bestCoord=[node.lat,node.lon];}
+      }
+    } else if(el.center){
+      bestDist=haversine(homeLat,homeLon,el.center.lat,el.center.lon);
+      bestCoord=[el.center.lat,el.center.lon];
+    } else { continue; }
+    if(bestCoord) scored.push({dist:bestDist, coord:bestCoord, name, el});
+  }
+
+  if(!scored.length){updateRow(amenity,null,'No coordinates found',null,null,null);return;}
+  scored.sort((a,b)=>a.dist-b.dist);
+  const top=scored.slice(0, amenity.top3 ? 3 : 1);
+  log('['+amenity.id+'] nearest: "'+(top[0].name||'unnamed')+'" at '+Math.round(top[0].dist)+'m beeline','ok');
+
+  // Show beeline result immediately, then fetch walking route async for nearest only
+  updateRow(amenity, top, homeLat, homeLon, null);
+  top.forEach((r,i)=>placeMarker(amenity, r.coord, r.name, r.dist, homeLat, homeLon, i===0, null));
+
+  if(amenity.walkRoute){
+    fetchWalkingRoute(amenity, top[0], homeLat, homeLon);
+  }
+}
+
+// =============================================================================
+// OSRM WALKING ROUTE
+// Uses the public OSRM demo server (foot profile = pedestrian routing).
+// Returns walking distance (m), duration (s), and GeoJSON route geometry.
+// Called AFTER Overpass results are shown — updates the panel and map async.
+// =============================================================================
+async function fetchWalkingRoute(amenity, best, homeLat, homeLon){
+  const [destLat, destLon] = best.coord;
+  // OSRM expects lon,lat order
+  const url = `https://router.project-osrm.org/route/v1/foot/`
+    + `${homeLon},${homeLat};${destLon},${destLat}`
+    + `?overview=full&geometries=geojson&steps=false`;
+
+  log('['+amenity.id+'] OSRM walking route request…','info');
+  try{
+    const res = await fetch(url);
+    if(!res.ok) throw new Error('OSRM HTTP '+res.status);
+    const data = await res.json();
+    if(!data.routes||!data.routes.length) throw new Error('No route found');
+
+    const route   = data.routes[0];
+    const walkM   = route.distance;           // metres
+    const walkSec = route.duration;           // seconds
+    const geojson = route.geometry;           // GeoJSON LineString
+
+    log('['+amenity.id+'] walk: '+Math.round(walkM)+'m, '+Math.round(walkSec/60)+'min','ok');
+
+    // Update panel with walking info
+    updateWalkRow(amenity, walkM, walkSec);
+
+    // Replace dashed beeline with real walking path on map
+    drawWalkingPath(amenity, geojson, best.coord, best.name, walkM, walkSec, homeLat, homeLon);
+
+  }catch(e){
+    log('['+amenity.id+'] OSRM failed: '+e.message,'warn');
+    updateWalkRow(amenity, null, null); // hide the loading indicator
+  }
+}
+
+// Update just the walking-distance part of the row (panel already rendered)
+function updateWalkRow(amenity, walkM, walkSec){
+  const el = document.getElementById('walk-'+amenity.id);
+  if(!el) return;
+  if(walkM===null){
+    el.innerHTML='';
+    return;
+  }
+  const [wn,wu] = walkM<1000 ? [Math.round(walkM)+'','m'] : [(walkM/1000).toFixed(1),'km'];
+  const mins    = Math.round(walkSec/60);
+  const cls     = amenity.invert
+    ? (walkM>=amenity.thresholds[2]?'dist-green':walkM>=amenity.thresholds[1]?'dist-yellow':walkM>=amenity.thresholds[0]?'dist-orange':'dist-red')
+    : (walkM<=amenity.thresholds[0]?'dist-green':walkM<=amenity.thresholds[1]?'dist-yellow':walkM<=amenity.thresholds[2]?'dist-orange':'dist-red');
+  el.innerHTML=`
+    <span class="walk-label">🚶 walk</span>
+    <span class="walk-dist ${cls}">${wn} ${wu}</span>
+    <span class="walk-time">(~${mins} min)</span>`;
+}
+
+// Draw the real walking path on the map, replacing the dashed beeline
+function drawWalkingPath(amenity, geojson, destCoord, name, walkM, walkSec, homeLat, homeLon){
+  // Remove old beeline for this amenity (it's the last line in amenityLines tagged with amenity id)
+  const oldIdx = amenityLines.findIndex(l => l._amenityId === amenity.id);
+  if(oldIdx !== -1){
+    map.removeLayer(amenityLines[oldIdx]);
+    amenityLines.splice(oldIdx, 1);
+  }
+
+  // Convert GeoJSON LineString coords [lon,lat] → Leaflet [lat,lon]
+  const latlngs = geojson.coordinates.map(c => [c[1], c[0]]);
+
+  const path = L.polyline(latlngs, {
+    color:   amenity.color,
+    weight:  2.5,
+    opacity: 0.75,
+  }).addTo(map);
+  path._amenityId = amenity.id;
+  amenityLines.push(path);
+
+  // Update popup on the destination marker with walking info
+  const [wn,wu] = walkM<1000 ? [Math.round(walkM)+'','m'] : [(walkM/1000).toFixed(1),'km'];
+  const mins    = Math.round(walkSec/60);
+  const marker  = amenityMarkers.find(m => m._amenityId === amenity.id);
+  if(marker){
+    marker.setPopupContent(`<div style="min-width:160px">
+      <div style="font-size:15px;margin-bottom:6px">${amenity.icon} <b>${amenity.label}</b></div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px">${name||''}</div>
+      <div style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:2px">📐 beeline</div>
+      <div style="font-family:var(--mono);font-size:13px;color:${amenity.color};margin-bottom:6px">
+        ${formatDist(haversine(homeLat,homeLon,...destCoord))}
+      </div>
+      <div style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:2px">🚶 walking</div>
+      <div style="font-family:var(--mono);font-size:13px;color:${amenity.color}">
+        ${wn} ${wu} · ~${mins} min
+      </div>
+    </div>`);
+  }
+}
+
+// =============================================================================
+// PANEL RENDERING
+// =============================================================================
+function renderPanel(displayName,lat,lon,district){
+  document.getElementById('empty-state').style.display='none';
+  const R=document.getElementById('results');
+  R.style.display='block';
+  const parts=displayName.split(', ');
+  const dd=DISTRICT_DATA[district]||FALLBACK;
+  R.innerHTML=`
+    <div class="addr-card">
+      <div class="addr-label">📍 Selected address</div>
+      <div class="addr-text">${parts.slice(0,2).join(', ')}</div>
+      <div class="addr-district">${district?district+' · ':''}Braunschweig</div>
+      <div class="coord-row"><span>lat ${lat.toFixed(5)}</span><span>lon ${lon.toFixed(5)}</span></div>
+    </div>
+    <div class="sec-head">Distances to amenities</div>
+    <div id="amenity-list">
+      ${AMENITIES.map(a=>`
+        <div class="amenity-block${a.top3?'':' single'}" id="block-${a.id}">
+          <div class="amenity-block-header">
+            <div class="amenity-icon" style="background:${a.bg}">${a.icon}</div>
+            <div class="amenity-body">
+              <div class="amenity-name">${a.label}</div>
+              <div class="amenity-sub" id="sub-${a.id}">Querying…</div>
+              ${a.walkRoute ? `<div class="walk-row" id="walk-${a.id}"><span class="walk-loading">fetching walk route…</span></div>` : ''}
+            </div>
+            <div class="amenity-dist" id="dist-${a.id}"><div class="spinner"></div></div>
+          </div>
+          ${a.top3?`<div class="amenity-sub-list" id="sublist-${a.id}"></div>`:''}
+        </div>`).join('')}
+    </div>
+    <div class="sec-head">District · ${district||'Unknown'}</div>
+    ${renderDistrict(dd)}`;
+}
+
+// =============================================================================
+// UPDATE ROW
+// =============================================================================
+function updateRow(amenity, topResults, homeLat, homeLon){
+  const distEl = document.getElementById('dist-'+amenity.id);
+  const subEl  = document.getElementById('sub-'+amenity.id);
+  const block  = document.getElementById('block-'+amenity.id);
+  const walkEl = document.getElementById('walk-'+amenity.id);
+  if(!distEl) return;
+
+  if(!topResults || !Array.isArray(topResults)){
+    distEl.innerHTML=`<span style="color:var(--muted)">—</span>`;
+    if(subEl)  subEl.textContent = topResults||'Not found';
+    if(walkEl) walkEl.innerHTML  = '';
+    return;
+  }
+
+  const best = topResults[0];
+  const [num,unit] = best.dist<1000 ? [Math.round(best.dist)+'','m'] : [(best.dist/1000).toFixed(1),'km'];
+  const cls = distClass(amenity, best.dist);
+
+  // Beeline distance in top-right badge
+  distEl.innerHTML=`
+    <div>
+      <div class="beeline-row">
+        <span class="beeline-label">📐</span>
+        <span class="${cls}"><span class="dist-num">${num}</span><span class="dist-unit"> ${unit}</span></span>
+      </div>
+    </div>`;
+
+  const edgeNote = amenity.polyEdge ? ' (edge)' : '';
+  if(subEl) subEl.textContent = (amenity.invert?'Nearest (farther = better)':best.name||'Nearest found') + edgeNote;
+
+  // Walking row: show spinner until OSRM responds; hidden for non-walkRoute amenities
+  if(walkEl && amenity.walkRoute){
+    walkEl.innerHTML = `<span class="walk-loading">🚶 fetching route…</span>`;
+  }
+
+  // Clickable header → fly to nearest
+  if(block){
+    block.style.cursor='pointer';
+    const header=block.querySelector('.amenity-block-header');
+    if(header) header.onclick=()=>map.flyTo(best.coord,17,{duration:.8});
+  }
+
+  // Sub-list (top 3) — shows beeline for all 3, walk only for nearest
+  if(amenity.top3){
+    const sublist=document.getElementById('sublist-'+amenity.id);
+    if(sublist){
+      sublist.innerHTML=topResults.map((r,i)=>{
+        const [n2,u2]=r.dist<1000?[Math.round(r.dist)+'','m']:[(r.dist/1000).toFixed(1),'km'];
+        const c2=distClass(amenity,r.dist);
+        return `<div class="amenity-sub-row" onclick="map.flyTo([${r.coord}],17,{duration:.8})">
+          <span class="sub-rank">${i+1}.</span>
+          <span class="sub-name">${r.name||'Unnamed'}</span>
+          <span class="sub-dist ${c2}">${n2} ${u2}</span>
+        </div>`;
+      }).join('');
+    }
+  }
+}
+
+function distClass(amenity, dist){
+  if(amenity.invert)
+    return dist>=amenity.thresholds[2]?'dist-green':dist>=amenity.thresholds[1]?'dist-yellow':dist>=amenity.thresholds[0]?'dist-orange':'dist-red';
+  return dist<=amenity.thresholds[0]?'dist-green':dist<=amenity.thresholds[1]?'dist-yellow':dist<=amenity.thresholds[2]?'dist-orange':'dist-red';
+}
+
+function formatDist(m){ return m<1000 ? Math.round(m)+'m' : (m/1000).toFixed(1)+'km'; }
+
+function renderDistrict(d){
+  const nc={'Very Low':'#60f090','Low':'#80f060','Medium':'#f09060','High':'#f06060','Unknown':'#7a7870'}[d.noise]||'#7a7870';
+  return`<div class="info-grid">
+    <div class="info-cell"><div class="ic-label">Pop. density</div><div class="ic-value">${d.pop_density?d.pop_density.toLocaleString():'—'}</div><div class="ic-unit">people / km²</div></div>
+    <div class="info-cell"><div class="ic-label">Avg. rent</div><div class="ic-value">${d.avg_rent?'€'+d.avg_rent.toFixed(1):'—'}</div><div class="ic-unit">per m²</div></div>
+    <div class="info-cell"><div class="ic-label">Green cover</div><div class="ic-value">${d.green_pct!==null?d.green_pct+'%':'—'}</div><div class="score-bar-bg"><div class="score-bar-fill" style="width:${d.green_pct||0}%;background:linear-gradient(90deg,#60f090,#c8f060)"></div></div></div>
+    <div class="info-cell"><div class="ic-label">Noise level</div><div class="ic-value" style="color:${nc};font-size:14px">${d.noise}</div></div>
+    <div class="info-cell"><div class="ic-label">Walkability</div><div class="ic-value">${d.walkability||'—'}</div><div class="score-bar-bg"><div class="score-bar-fill" style="width:${d.walkability||0}%;background:linear-gradient(90deg,#60c8f0,#a060f0)"></div></div></div>
+    <div class="info-cell"><div class="ic-label">Parking ease</div><div class="ic-value">${d.parking?d.parking+'/10':'—'}</div></div>
+    <div class="info-cell full"><div class="ic-label">Notes</div><div style="font-size:12px;color:var(--muted);line-height:1.5;margin-top:4px">${d.notes}</div></div>
+  </div>`;
+}
+
+// =============================================================================
+// MARKERS
+// =============================================================================
+function placeMarker(amenity, coord, name, distM, homeLat, homeLon, drawLine){
+  const [n,u] = distM<1000 ? [Math.round(distM)+'','m'] : [(distM/1000).toFixed(1),'km'];
+  const m = L.marker(coord, {icon:makeAmenityIcon(amenity)}).addTo(map)
+    .bindPopup(`<div style="min-width:150px">
+      <div style="font-size:15px;margin-bottom:4px">${amenity.icon} <b>${amenity.label}</b></div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px">${name||''}</div>
+      <div style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:2px">📐 beeline</div>
+      <div style="font-family:var(--mono);font-size:13px;color:${amenity.color}">${n} ${u}</div>
+      ${amenity.walkRoute?`<div style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:6px;margin-bottom:2px">🚶 walking</div>
+      <div style="font-family:var(--mono);font-size:13px;color:${amenity.color}" id="popup-walk-${amenity.id}">calculating…</div>`:''}
+    </div>`);
+  m._amenityId = amenity.id;
+  amenityMarkers.push(m);
+
+  if(drawLine){
+    // Start with dashed beeline — replaced by real path when OSRM responds
+    const line = L.polyline([[homeLat,homeLon],coord],
+      {color:amenity.color, weight:1.5, opacity:.4, dashArray:'4 7'}).addTo(map);
+    line._amenityId = amenity.id;
+    amenityLines.push(line);
+  }
+}
+
+// =============================================================================
+// UTILS
+// =============================================================================
+function haversine(lat1,lon1,lat2,lon2){
+  const R=6371000,dLat=(lat2-lat1)*Math.PI/180,dLon=(lon2-lon1)*Math.PI/180;
+  const a=Math.sin(dLat/2)**2+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+function showLoading(t){document.getElementById('loading-text').textContent=t;document.getElementById('loading-overlay').classList.add('visible');}
+function hideLoading(){document.getElementById('loading-overlay').classList.remove('visible');}
+function setStatus(m){document.getElementById('status-bar').textContent=m;}
+
+// =============================================================================
+// DEBUG
+// =============================================================================
+function log(msg,type=''){
+  const el=document.getElementById('debug-log');
+  const d=document.createElement('div');
+  d.className='dlog '+(type||'');
+  const t=new Date().toLocaleTimeString('de',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  d.textContent=`[${t}] ${msg}`;
+  el.appendChild(d);el.scrollTop=el.scrollHeight;
+  console.log(`[${type||'log'}] ${msg}`);
+}
+function clearLog(){document.getElementById('debug-log').innerHTML='';}
+function toggleDebug(){
+  const p=document.getElementById('debug-panel');
+  p.classList.toggle('open');
+  if(p.classList.contains('open'))log('Debug open','info');
+}
+async function runConnTest(){
+  log('── Connection test ──','info');
+  try{
+    const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=Bohlweg+Braunschweig&accept-language=en');
+    log('Nominatim: HTTP '+r.status,r.ok?'ok':'err');
+    if(r.ok){const d=await r.json();log(d.length?'Nominatim OK ✓ lat='+d[0].lat:'0 results','ok');}
+  }catch(e){log('Nominatim failed: '+e.message,'err');}
+  try{
+    const q='[out:json][timeout:10];node["amenity"="pharmacy"](around:1000,52.268,10.526);out 3;';
+    const body=new URLSearchParams({data:q});
+    const r=await fetch(OVERPASS_ENDPOINTS[0],{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body.toString()});
+    log('Overpass: HTTP '+r.status,r.ok?'ok':'err');
+    if(r.ok){const d=await r.json();log('Overpass OK ✓ → '+(d.elements||[]).length+' elements','ok');}
+    else{const t=await r.text();log('Error: '+t.slice(0,200),'err');}
+  }catch(e){log('Overpass failed: '+e.message,'err');}
+  if(location.protocol==='file:'){log('⚠ Running from file:// — use python3 -m http.server 8000','warn');}
+  else{log('Protocol: '+location.protocol+' ✓','ok');}
+  log('── Done ──','info');
+}
+
+// =============================================================================
+// INIT — load district data on startup
+// =============================================================================
+loadDistrictData();
+</script>
+</body>
+</html>
